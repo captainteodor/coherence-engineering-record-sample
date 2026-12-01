@@ -1,0 +1,532 @@
+[
+  {
+    "id": "verb-transition-build-artifact",
+    "kind": "verb",
+    "name": "build_artifact_lifecycle.transition_build_artifact",
+    "subsystem": "lifecycle-gates",
+    "home": "ai-services/transformation/build_artifact_lifecycle.py :: transition_build_artifact",
+    "what": "The canonical (sole) BuildArtifact state writer. Validates the move against VALID_FORWARD_TRANSITIONS/ABANDONABLE_STATES (can_transition), enforces the two-person content gate on deploy (verify_gate_approved, gate='content'), SoD (content gate must not be author-signed), recomputes gates 1+2 server-side on in_validation\u2192in_review from the STORED content_draft (audit C1 \u2014 caller validation_result advisory; on other transitions a caller dict is tagged source='caller_attested', FO-37), requires a resolvable owning entity_id (build-artifacts-009), and executes the write in one managed tx (_transactional_transition) that on deploy also writes the REALIZES edge (and optionally authors the realized concept under BUILD_REALIZATION_AUTHORING). Post-commit best-effort: HyDE enrichment, DocketCase advance (DOCKET_VERIFY_ON_DEPLOY), in-flight marker clear (BUILD_INFLIGHT_V1), :ProcessingRun with parent_run_id=creating_run_id.",
+    "provenance": {
+      "class": "authored",
+      "regenerate": null,
+      "taught_by": "audit C1, FO-37, build-artifacts-004/009, FO-44 analogue"
+    },
+    "oracle": "build_artifact_lifecycle.can_transition (pure legal-move check)",
+    "deontics": {
+      "actor": "operator",
+      "route": "MCP submit/deploy tools + typed wrappers (acknowledge/begin_authoring/submit_for_validation/submit_for_review/deploy/deprecate/abandon)",
+      "conditions": "per-transition; ALCOA+ envelope always",
+      "reserved": false
+    },
+    "consumer": "MCP tools, typed wrappers, validate_and_advance",
+    "coverage_hook": "grep -n 'def ' ai-services/transformation/build_artifact_lifecycle.py",
+    "edges": [
+      {
+        "rel": "governs",
+        "to": "tr-ba-in-review-deployed"
+      }
+    ],
+    "harvest": "code",
+    "oracle_ref": "transformation.build_artifact_lifecycle:can_transition",
+    "oracle_verified": "symbol",
+    "lifecycle": "active",
+    "witness_commit": "2cbc30bf9ebe3457b25a6a5e8c2fb49e71aeeece"
+  },
+  {
+    "id": "flag-demo-mode",
+    "kind": "flag",
+    "name": "DEMO_MODE (+ _demo_mode_admin)",
+    "subsystem": "lifecycle-gates",
+    "home": "ai-services/api_routes/initiative_orchestration/__init__.py :: _demo_mode_admin",
+    "what": "The FULL demo/testing bypass, resolvable only for an administrator by the one rule (_gateway_is_admin reads role_administration._is_platform_admin: the AUTHORIZED_EMAILS allowlist or the platform_admin grant, never the x-user-is-admin header) AND the DEMO_MODE feature flag; the flag is read first, and a failed administrator read with the flag on refuses 503 'Your access could not be checked.', never a quiet False. Strictly stronger than admin override: demo_override implies admin_override, additionally clears the GRAPH-witnessed gates inside can_exit_phase, skips the phase-gate approval + witnessed-bypass verification, skips the H5 dependency gate and anti-collusion, and never reaches the cutover hard wall (verdict resolves ok=True). On BA deploy it bypasses the content gate. Attribution stays HONEST: every cleared criterion is stamped [demo_override] + actor and BAs get content_gate_bypass='demo_override' \u2014 never a fabricated quorum or graph fact. Listed among governance-weakening flags in feature_flag.py. Compose default OFF since A10 IO1; a demo opts in with DEMO_MODE=1 ./platform.sh dev, whose start block also exports PLATFORM_ADMIN_APPROVAL_OVERRIDE=1 unless it is set.",
+    "provenance": {
+      "class": "derived",
+      "regenerate": "grep -rn 'DEMO_MODE\\|_demo_mode_admin' ai-services/",
+      "taught_by": "the founder-sole-user 2-party impossibility"
+    },
+    "oracle": "_demo_mode_admin(request)",
+    "deontics": {
+      "actor": "operator (gateway admin only)",
+      "route": "advance/deploy routes resolve it per-request; engine parameters demo_override",
+      "conditions": "gateway admin AND DEMO_MODE on",
+      "reserved": false
+    },
+    "consumer": "advance route, build routes, blockers preview",
+    "coverage_hook": "grep -rn '_demo_mode_admin' ai-services/api_routes/",
+    "edges": [
+      {
+        "rel": "governs",
+        "to": "ec-demo-vs-admin-override"
+      }
+    ],
+    "harvest": "code",
+    "lifecycle": "active",
+    "oracle_ref": "api_routes.initiative_orchestration:_demo_mode_admin",
+    "oracle_verified": "indexed",
+    "witness_commit": "e74318df7819493f30a3c1eecfc740450bfd7943"
+  },
+  {
+    "id": "verb-quorum-bypass-advance",
+    "kind": "verb",
+    "name": "advance_phase force_with_exception (quorum bypass)",
+    "subsystem": "approval-governance",
+    "home": "ai-services/transformation/initiative_lifecycle.py :: advance_phase (Branch 3)",
+    "what": "When can_exit_phase blocks on quorum_not_met AND the phase allows exceptions, force_with_exception=True advances anyway \u2014 but ONLY by citing a 2-party-authenticated CriticalOverride (override_id) that the engine CONSUMES in-line (approval-gap-04/lifecycle-phases-008: the quorum bypass is not a single-actor call; consumption both asserts confirmed status and prevents the same override authorizing two bypasses). Requires exception_reason + entity_id; writes a :PhaseException carrying reason/mitigation/deadline/severity + the authorizing_override_id in the same transaction. Phases with allow_exception_override=False (cutover, legal close, regulator attestation, irreversible steps) refuse outright \u2014 the hard wall. force_with_exception overrides QUORUM only; it never bypasses the phase-gate ApprovalRequest check.",
+    "provenance": {
+      "class": "derived",
+      "regenerate": "grep -n 'force_with_exception' ai-services/transformation/initiative_lifecycle.py",
+      "taught_by": "approval-gap-04; lifecycle-phases-008"
+    },
+    "oracle": "initiative_phases.allow_exception_override(itype, phase)",
+    "deontics": {
+      "actor": "operator",
+      "route": "advance_phase engine (REST/MCP callers thread override_id)",
+      "conditions": "blocker==quorum_not_met; phase allows exception; exception_reason; confirmed consumable CriticalOverride; entity_id for tenant validation",
+      "reserved": false
+    },
+    "consumer": "PhaseException audit records; lineage advance_phase_with_exception events",
+    "coverage_hook": "grep -n 'allow_exception_override.: False' ai-services/transformation/initiative_phases.py (the hard-wall phases)",
+    "edges": [
+      {
+        "rel": "governs",
+        "to": "verb-consume-critical-override"
+      },
+      {
+        "rel": "blocks",
+        "to": "inv-engine-authoritative-phase-gate"
+      }
+    ],
+    "harvest": "code",
+    "oracle_ref": "transformation.initiative_phases:allow_exception_override",
+    "oracle_verified": "symbol",
+    "lifecycle": "active",
+    "witness_commit": "e6e61b8390c99eb5fdca0d88c0c023427dfa174a"
+  },
+  {
+    "id": "flag-platform-admin-approval-override",
+    "kind": "flag",
+    "name": "PLATFORM_ADMIN_APPROVAL_OVERRIDE",
+    "subsystem": "approval-governance",
+    "home": "ai-services/api_routes/initiative_orchestration/__init__.py :: _admin_approval_override",
+    "what": "Flag-gated ATTRIBUTED approval override for a platform administrator by the one rule (authority_table.ADMINISTRATOR_SOURCE, role_registry.is_platform_admin: the AUTHORIZED_EMAILS allowlist or the platform_admin grant; the X-User-Is-Admin header is not read since A10 AUTHZ-1b). The flags are read first; with one on, a failed administrator read refuses 503 rather than answering False. Effects: (1) sign any approval off-roster \u2014 the route stamps the sealed reserved role 'platform_admin_override' and threads admin_override through record_signature so the nominated-signer check is skipped; (2) evaluate_signatures sees that role \u2192 recommended='approved' + ready_to_close (transparent, logged \u2014 NOT a faked quorum, and DISTINCT from the forbidden force_outcome); (3) sign auto-closes the request (P2-6); (4) list_pending_approvals shows the admin EVERY open approval; (5) advance_phase admin_override auto-attests attestation criteria + treats quorum as met + waives the single-signer anti-collusion \u2014 while GRAPH-witnessed gates stay honest. DEMO_MODE subsumes it. Default OFF in code. In the _RUNTIME_FORBIDDEN deny-list \u2014 never runtime-toggleable. Compose default OFF since A10 IO1; a demo opts in with DEMO_MODE=1 ./platform.sh dev, whose start block also exports PLATFORM_ADMIN_APPROVAL_OVERRIDE=1 unless it is set.",
+    "provenance": {
+      "class": "derived",
+      "regenerate": "grep -rn 'PLATFORM_ADMIN_APPROVAL_OVERRIDE' ai-services --include=*.py",
+      "taught_by": "platform-admin override build 2026-06-29/30 (commits 3bfe7fd/75e99c1)"
+    },
+    "oracle": "feature_flag.feature_flag_enabled('PLATFORM_ADMIN_APPROVAL_OVERRIDE')",
+    "deontics": {
+      "actor": "operator",
+      "route": "gateway X-User-Is-Admin + flag; sign/evaluate/pending routes",
+      "conditions": "gateway-verified admin only; every act attributed + B1-sealed",
+      "reserved": false
+    },
+    "consumer": "sign_approval_request; evaluate_signatures; list_pending_approvals_for_actor; can_exit_phase",
+    "coverage_hook": "feature_flag._RUNTIME_FORBIDDEN",
+    "edges": [
+      {
+        "rel": "governs",
+        "to": "transition-admin-sign-autoclose"
+      },
+      {
+        "rel": "scoped-by",
+        "to": "inv-governance-flags-not-runtime-toggleable"
+      }
+    ],
+    "harvest": "code",
+    "oracle_ref": "transformation.feature_flag:feature_flag_enabled",
+    "oracle_verified": "symbol",
+    "lifecycle": "active",
+    "witness_commit": "e74318df7819493f30a3c1eecfc740450bfd7943"
+  },
+  {
+    "id": "route-override-lifecycle",
+    "kind": "route",
+    "name": "POST/GET /entities/{entity_id}/overrides[...]",
+    "subsystem": "approval-governance",
+    "home": "ai-services/api_routes/initiative_orchestration/overrides.py :: request_critical_override / confirm_critical_override / consume_critical_override / list_critical_overrides",
+    "what": "The four override routes (request, {oid}/confirm, {oid}/consume, list). Built to close flow-audit W8/W9 \u2014 build_governance was fully implemented but UNREACHABLE from the UI (an instance of the built-but-unreachable pattern). Identities come ONLY from X-Actor-Identity; all support idempotency keys, and since IDEMPOTENCY-STORE-SITES-RACE-1 request, confirm and consume reserve the key before the act through criterion_acceptance._replay_or_reserve (an invalid key 400, an unreadable record 503, another body 409 key_conflict, the same key while the first runs 409 in_flight), so two presses with one key act once; confirm ties its audit row to the override's run_id for a single continuous lineage (provenance-audit-tenancy-009) and mints a GATE_RECEIPTS receipt on success; list supports server-side resource narrowing + the lazy expiry sweep, and says per row whether the caller asked (requested_by_you, build_governance.is_requester; None when the read cannot attribute the caller, never a failed read; OVERRIDE-DISTINCT-1).",
+    "provenance": {
+      "class": "derived",
+      "regenerate": "grep -n 'overrides' ai-services/api_routes/initiative_orchestration.py | grep '@router'",
+      "taught_by": "flow-audit W8/W9 (built-but-unreachable)"
+    },
+    "oracle": "build_governance.list_overrides",
+    "deontics": {
+      "actor": "operator",
+      "route": "self",
+      "conditions": "actor required on all mutations; store guards (anti-collusion, windows, tenant) apply",
+      "reserved": false
+    },
+    "consumer": "FE override-panel.component.ts; cockpit + build-artifact-detail pages",
+    "coverage_hook": "grep -rn '@router' ai-services/api_routes/initiative_orchestration/",
+    "edges": [
+      {
+        "rel": "governs",
+        "to": "verb-request-critical-override"
+      },
+      {
+        "rel": "governs",
+        "to": "verb-confirm-critical-override"
+      },
+      {
+        "rel": "governs",
+        "to": "verb-consume-critical-override"
+      }
+    ],
+    "harvest": "code",
+    "oracle_ref": "transformation.build_governance:list_overrides",
+    "oracle_verified": "symbol",
+    "lifecycle": "active",
+    "witness_commit": "1eabb5d5e4e6700747dc5138231f79ae399cfb97"
+  },
+  {
+    "id": "charter-proposal-envelope",
+    "kind": "object-type",
+    "name": "proposal envelope (InitiativeProposalDraft.envelope_json + Initiative.architect_envelope_json)",
+    "subsystem": "charter",
+    "home": "ai-services/transformation/charter_writes.py :: amend_envelope_field",
+    "what": "The storage home for charter fields that live on neither the Initiative node nor a dedicated edge: rationale, architecture_vision.*, success_criteria, assumptions, out_of_scope, deliverables, critical_path_summary, risks. Operator edits land under envelope['proposal'] via _set_nested with an optimistic CAS on the draft's updated_at token, and who set the field lands beside it in envelope['set'][field_path] = {by, at} (CHARTER-STANDING-1). A success_criteria write is refused before any read when a row's kind is not a condition or an outcome; once the rows it replaces are read (node envelope, accepted draft, or none before a seed) and before anything is written, it is refused when it names an outcome's judge anew who is not a member (INIT-OWED-1: a judge left on a row the save does not change blocks nothing). On READ the binding is node-first: Initiative.architect_envelope_json (persisted at Accept) is the single source of truth, with the accepted InitiativeProposalDraft as legacy fallback \u2014 reading the draft first used to render a stale blank \u00a76 over the node's grounded arrays.",
+    "provenance": {
+      "class": "authored",
+      "regenerate": null,
+      "taught_by": "Audit Slice-2 H1 (lazy-create); the node-first read-order fix commented in _build_charter_uncached"
+    },
+    "oracle": "proposal_draft_store.get_accepted_proposal_draft; load_initiative (architect_envelope)",
+    "deontics": {
+      "actor": "operator",
+      "route": "PATCH /charter -> _dispatch_envelope_field -> amend_envelope_field",
+      "conditions": "field_path must match _ENVELOPE_FIELD_PREFIXES exact-or-dotted; CAS must hold",
+      "reserved": false
+    },
+    "consumer": "charter_binding fold (\u00a72/\u00a73/\u00a76/\u00a77/\u00a78/\u00a79)",
+    "coverage_hook": "charter_field_router._ENVELOPE_FIELD_PREFIXES",
+    "edges": [
+      {
+        "rel": "produced-by",
+        "to": "charter-transition-envelope-lazy-create"
+      },
+      {
+        "rel": "refused-by",
+        "to": "charter-ec-envelope-cas-lost"
+      }
+    ],
+    "harvest": "code",
+    "oracle_ref": "transformation.proposal_draft_store:get_accepted_proposal_draft",
+    "oracle_verified": "symbol",
+    "lifecycle": "active",
+    "witness_commit": "a7c1199704dcaec325abf558151d2eb6d0a69310"
+  },
+  {
+    "id": "charter-transition-field-change",
+    "kind": "transition",
+    "name": "apply_field_change pipeline (the one write path)",
+    "subsystem": "charter",
+    "home": "ai-services/transformation/charter_field_router.py :: apply_field_change",
+    "what": "The single entry point for every charter mutation. Order: (1) find_field in schema \u2192 field_unknown; (2) validate ids + actor; (3) tenant-guarded load_initiative \u2192 not_found; (4) _check_edit_window \u2192 edit_window_violation; (4a) V3-INTENT-DRAFT-1 A (R1096 4): machine_refused: a machine principal on scope_summary or success_criteria (MACHINE_DECIDES_NOT) is edit_auth_violation, reason charter.machine_refused, 'A machine can suggest this, but a person decides. Nothing was changed.' (403 through _charter_refusal with its REFUSALS row); the preview asks the same; (4b) for initiative.sponsor, sponsor_handover (owner_seat.sponsor_handover_refusal, G4-ADOPTION-RECORD R1096 1): only the current owner hands over; with no person named any project member names one; a departed owner is replaced by a steering seat, and with an empty committee nobody can; a machine is refused (intent.machine); a refusal is edit_auth_violation with its reason, an unread seat is unavailable; (4c) FIRST-SEAT-1 (R2144): for steering_committee, when the stored committee seats nobody and the change seats someone, first_seat (owner_seat.first_seat_refusal): only the change's starter (created_by, aliases folded, never a machine) or an estate admin (authority_table.holds_administrator) sets that first seat; anyone else is edit_auth_violation, reason seat.first, with words naming who can ('Only <name>, who started this change, or an administrator of this estate can set the first seat on its committee. Nothing was changed.'; with no starter recorded, only an administrator); a failed admin or roster read is unavailable; a later seat keeps the field's rule; the preview asks the same; (5) _check_edit_auth (incl. dual-signature validation) \u2192 edit_auth_violation with requires_dual_approval hint; (6) dispatch via _DISPATCH table or envelope-prefix match \u2192 the concrete mutator in charter_writes / set_initiative_pack_scope; (7) on WRITE_OK: persist :ApprovalSignature attestations if the dual gate ran; (8) run_cascade over spec.impacts; (8b) for a \u00a78 field under RISK_LINKED_JOURNEY, promote the authored killers onto the map this work uses (intelligence_grounding.get_initiative_grounding resolve=True); no named map or an unread one logs charter.risk_promotion_waits and promotes nothing (A10 IO79a-2; the genesis-map helper is gone); (9) charter_cache.invalidate; (10) re-project the charter and return it inline. Steps 7-9 are post-commit and can never roll back the write. A missing signature id or a persistence error on step 7 leaves the edit committed and sets FieldChangeResult.signature_status to not_recorded, which the route and charter save reader show as outstanding. OWNER-SIGNS-1 (R2759, governing 6 Nov): (4b) passes the value written and who named the stored owner (owner_seat.owner_named_by over the loaded initiative's field_set sponsor stamp, else created_by and created_at), so another person's write of exactly the stored owner while it is self- or machine-named is allowed as a confirm; in (6), with CHARTER_SUBMISSION_CONTRACT off, a write of initiative.sponsor equal to the stored owner (a confirm, or the owner's own same-value write) reaches charter_writes.update_initiative_field with `held` through _dispatch_initiative_scalar, compare-and-set in the same statement, and a miss writes nothing and returns invalid_value with error_kind cas_lost (the PATCH route's 409); under the submission contract the subject revision compare already holds it. RISK-GRADE-BY-3 (governing 13 Nov 02:5x): a \u00a78 risk edit reads the authored list before its write (authored_envelope_list, strict) and passes it to promote_charter_risks as prior_risks; a read that fails passes none. RISK-KEY-1 (judge M1): FieldChangeResult also carries refused_no_origin, refused_not_the_risk_writer and refused_same_key_differs beside refused_no_scope, so every count intelligence_store.refusal_fields returns for the \u00a78 promotion is a field of the result.",
+    "provenance": {
+      "class": "authored",
+      "regenerate": null,
+      "taught_by": "Slice 2; Phase-3 gaps #5/#7; ITEM H5"
+    },
+    "oracle": "charter_field_router.apply_field_change (FieldChangeResult)",
+    "deontics": "actor: operator; route: PATCH /entities/{eid}/initiatives/{iid}/charter; conditions: edit_window open for the field; for a DUAL_APPROVAL field whose rule is armed, `approval_request_id` must name an approved, unspent charter_field_change ApprovalRequest for exactly this change (subject digest matches action/entity/initiative/field/prior/new/rationale) carrying at least one sealed, unconsumed, unexpired proof by a current steering-committee member other than the actor; `dual_approval_signatures` in the request body is never itself evidence, only a hint checked against which proofs counted; reserved: false",
+    "consumer": "patch_initiative_charter route; extend-section Apply flow (threads deltas back through PATCH)",
+    "coverage_hook": "charter_field_router._DISPATCH keys + _ENVELOPE_FIELD_PREFIXES vs CHARTER_SCHEMA mutated_via entries",
+    "edges": [
+      {
+        "rel": "produced-by",
+        "to": "charter-route-patch"
+      },
+      {
+        "rel": "governs",
+        "to": "charter-transition-cascade"
+      },
+      {
+        "rel": "refused-by",
+        "to": "charter-inv-dual-signatures-roster"
+      }
+    ],
+    "harvest": "code",
+    "oracle_ref": "transformation.charter_field_router:apply_field_change",
+    "oracle_verified": "symbol",
+    "lifecycle": "active",
+    "witness_commit": "88233bf936c0236fdac23a769e6420a870bfefa9"
+  },
+  {
+    "id": "charter-transition-extend-section",
+    "kind": "transition",
+    "name": "extend_section (operator ask \u2192 architect delta \u2192 review \u2192 PATCH apply)",
+    "subsystem": "charter",
+    "home": "ai-services/transformation/charter_section_extender.py :: extend_section",
+    "what": "Architect re-engagement for complex sections the wizard cannot bulk-fill. The operator articulates a free-text ask (<=4000 chars); an uncached type-specific Initiative Architect, built by initiative_architects._build_architect with words_check=False (AUTHOR-WORDS-1: pydantic-ai refuses a per-run output_type on the cached Architect, whose output validator is the words check), is invoked with output_type overridden to SectionDelta for this call only, grounded on the current charter, the projection substrate (the map this work uses, read through intelligence_grounding.get_initiative_grounding(resolve=True) (A10 IO79d-1): with several current maps and no choice, no current map or an unread map the substrate stays empty and ExtensionResult.substrate_withheld names the refusal's kind (working_map_unchosen, no_current_map, map_unreadable; a blank id keeps its own words), logged as charter_extender.substrate_withheld; pack-scope-restricted per HIGH-A2.H3, 15s timeout) and the projection framing block. NOTHING is written by this function \u2014 the operator reviews the delta and applies selected entries via PATCH /charter. When a projection is bound but the substrate carries zero signals, the prompt explicitly instructs the architect to refuse invention (CRIT-A2.C2). Timeout = ARCHITECT_TIMEOUT_S.",
+    "provenance": {
+      "class": "authored",
+      "regenerate": null,
+      "taught_by": "Slice 6; GR4-D2; HIGH-A2.H3; CRIT-A2.C2; GR4-DE-AF4 (section-specific grounding strength)"
+    },
+    "oracle": "extend_section (ExtensionResult)",
+    "deontics": {
+      "actor": "agent",
+      "route": "POST .../charter/extend-section (proposes only); operator applies via PATCH /charter",
+      "conditions": "section \u2208 EXTENDABLE_SECTIONS; non-empty ask <=4KB; architect registered for the initiative type",
+      "reserved": false
+    },
+    "consumer": "extend_charter_section route; FE completion wizard's Ask-Architect affordance",
+    "coverage_hook": "charter_section_extender.EXTENDABLE_SECTIONS",
+    "edges": [
+      {
+        "rel": "produced-by",
+        "to": "charter-route-extend-section"
+      },
+      {
+        "rel": "governs",
+        "to": "charter-ec-extend-empty-is-result"
+      },
+      {
+        "rel": "transitions-to",
+        "to": "charter-transition-field-change"
+      }
+    ],
+    "harvest": "code",
+    "lifecycle": "active",
+    "oracle_ref": "transformation.charter_section_extender:extend_section",
+    "oracle_verified": "indexed",
+    "witness_commit": "10c1194a64793f0c464673e9bc36a64edc2eef1c"
+  },
+  {
+    "id": "charter-route-patch",
+    "kind": "route",
+    "name": "PATCH /entities/{eid}/initiatives/{iid}/charter",
+    "subsystem": "charter",
+    "home": "ai-services/api_routes/initiative_orchestration/charter.py :: patch_initiative_charter",
+    "what": "The single mutator entry point for every charter field: one field, one value, one rationale per call. Resolves actor via resolve_actor_identity (synthetic-rejected), honors idempotency_key (cache scoped actor+route+entity+key so another operator cannot replay a write attributed to someone else \u2014 Slice-2 M4; since IDEMPOTENCY-STORE-SITES-RACE-1 the key is reserved before apply_field_change through criterion_acceptance._replay_or_reserve, released on a refusal or failure, and the answer stored with the request fingerprint, so two presses with one key change the charter once), dispatches through apply_field_change, maps error_kind \u2192 HTTP (validation 400, not_found 404, permission 403, not_implemented 501, cas_lost 409, internal 500, members_unread 503 (the members could not be read, so a judge could not be checked and nothing was written; the words end with Try again, INIT-OWED-1), default 422; a dual-approval refusal is forced to 403 with a structured requires_dual_approval hint so the FE prompts for a second signature instead of hard-denying). On success returns the re-projected charter + cascade results + signature_ids and signature_status inline, emits a route audit row, runs the steering auto-grant branch, and publishes an SSE charter_updated event. SEAT-ACT-1 (C17, R711): when the field is steering_committee and the writer reports seated_humans_grew, the tail runs risk_object.ask_countersigns_or_mark (the machine asks the countersign for every acceptance still contested, the seating person its principal); a failed ask never undoes the seat and leaves the Initiative's named marker. G4-ADOPTION-RECORD (R1096 1): a refused change of initiative.sponsor (charter.sponsor_handover, seat.steering, seat.no_committee or intent.machine, the reasons in _SPONSOR_REFUSALS) is answered by _charter_refusal with its REFUSALS row and its act (curation_acts.refusal_detail), so the person meets the next act in place, such as Ask the owner. SP-InitCharter W3: every committed charter PATCH (the plain and the contract path, through _charter_patch_tail) mints one governance-lane gate receipt through receipt_at_writer.mint_receipt, verb amend_charter, the initiative as target, who changed it, the field path and the rationale; fail-open as the lane is, so a lost receipt is logged and never undoes the change. The charter Record's History lists the amendments from these receipts.",
+    "provenance": {
+      "class": "derived",
+      "regenerate": "grep -n '@router.patch' -A2 ai-services/api_routes/initiative_orchestration.py | grep -A2 charter",
+      "taught_by": null
+    },
+    "oracle": "patch_initiative_charter",
+    "deontics": {
+      "actor": "operator",
+      "route": "this route (sole write door for charter fields)",
+      "conditions": "real actor_identity; schema-known field_path; edit window + auth checks inside the router",
+      "reserved": false
+    },
+    "consumer": "FE charter editor; completion wizard; extend-section Apply",
+    "coverage_hook": "grep -rn 'initiatives/{initiative_id}/charter' ai-services/api_routes/initiative_orchestration/",
+    "edges": [
+      {
+        "rel": "governs",
+        "to": "charter-transition-field-change"
+      },
+      {
+        "rel": "scoped-by",
+        "to": "charter-field-spec-schema"
+      }
+    ],
+    "harvest": "code",
+    "lifecycle": "active",
+    "oracle_ref": "api_routes.initiative_orchestration:patch_initiative_charter",
+    "oracle_verified": "indexed",
+    "witness_commit": "416d95368e24cc210fb0cce27a74ed1a8fcbe586"
+  },
+  {
+    "id": "charter-route-extend-section",
+    "kind": "route",
+    "name": "POST .../charter/extend-section",
+    "subsystem": "charter",
+    "home": "ai-services/api_routes/initiative_orchestration/charter.py :: extend_charter_section",
+    "what": "Async route wrapping charter_section_extender.extend_section. No state mutates on this endpoint \u2014 the returned delta must be applied via PATCH /charter. Idempotency-cached like PATCH. Audit row records ask_sha256 (first 16 hex) so SIEM correlates repeat asks without storing operator text. When the extender withheld the map substrate (A10 IO79d-1: several current maps and no choice, no current map, or an unread map), the reply carries substrate_withheld with that kind; the key is absent when the substrate was read.",
+    "provenance": {
+      "class": "derived",
+      "regenerate": "grep -n 'extend-section' ai-services/api_routes/initiative_orchestration.py",
+      "taught_by": null
+    },
+    "oracle": "extend_charter_section",
+    "deontics": {
+      "actor": "operator",
+      "route": "this route",
+      "conditions": "real actor; section + ask validation delegated to extend_section",
+      "reserved": false
+    },
+    "consumer": "FE completion wizard Ask-Architect",
+    "coverage_hook": "grep -rn 'initiatives/{initiative_id}/charter' ai-services/api_routes/initiative_orchestration/",
+    "edges": [
+      {
+        "rel": "governs",
+        "to": "charter-transition-extend-section"
+      }
+    ],
+    "harvest": "code",
+    "lifecycle": "active",
+    "oracle_ref": "api_routes.initiative_orchestration:extend_charter_section",
+    "oracle_verified": "indexed",
+    "witness_commit": "7d9c9c383e87d2bf140076235ca2247f084f0f26"
+  },
+  {
+    "id": "ba-transition-in-validation-in-review",
+    "kind": "transition",
+    "name": "in_validation -> in_review (submit_for_review)",
+    "subsystem": "cutover-build",
+    "home": "ai-services/transformation/build_artifact_lifecycle.py :: submit_for_review",
+    "what": "The gate-crossing transition. The caller's validation_result is ADVISORY ONLY: transition_build_artifact recomputes Gates 1+2 server-side from the STORED content_draft (run_full_validation, pure compute) and refuses unless both pass; the authoritative result \u2014 not the caller's \u2014 is appended to validation_history. On refusal the failing verdict is persisted FIRST (B3) so the operator sees why, then ValueError raises and the BA stays in_validation. Anti-collusion: the submitter may not be a prior content/phase approver NOR the BA's scaffolder (created_by).",
+    "provenance": {
+      "class": "authored",
+      "regenerate": null,
+      "taught_by": "audit C1 (server recompute); Item-1 H2 (anti-collusion); build-artifacts-012 (scaffolder guard); B3 (persist-before-raise)"
+    },
+    "oracle": "build_validation.run_full_validation",
+    "deontics": {
+      "actor": "operator",
+      "route": "transition_build_artifact via submit_for_review / MCP submit_build_for_review / REST transition route",
+      "conditions": "server-recomputed Gate 1 + Gate 2 pass; submitter not a prior approver and not the scaffolder; actor_identity required",
+      "reserved": false
+    },
+    "consumer": "MCP submit_build_for_review; validate_and_advance advance branch",
+    "coverage_hook": "grep -n 'review_recompute_path' ai-services/transformation/build_artifact_lifecycle.py",
+    "edges": [
+      {
+        "rel": "refused-by",
+        "to": "inv-server-side-gate-recompute"
+      },
+      {
+        "rel": "refused-by",
+        "to": "inv-sod-author-not-signer"
+      }
+    ],
+    "harvest": "code",
+    "oracle_ref": "transformation.build_validation:run_full_validation",
+    "oracle_verified": "symbol",
+    "lifecycle": "active",
+    "witness_commit": "afe8428c691861037ea18c97f29ebc784d02073b"
+  },
+  {
+    "id": "surface-build-architects",
+    "kind": "surface",
+    "name": "BuildArtifact Architects (B4 per-type agent cache)",
+    "subsystem": "cutover-build",
+    "home": "ai-services/transformation/build_architects.py :: get_build_architect",
+    "what": "One tool-free pydantic_ai Agent per targetable concept_type, built+cached on demand (_BUILD_ARCHITECT_CACHE), system prompt GENERATED from METAMODEL_DEEP + the type's Pydantic slot inventory (a new metamodel type automatically gets a coherent prompt). Deliberately tool-free: all context is pre-loaded by the caller so orchestration is deterministic + cancellable. Outcomes: ok | unknown_type | architect_unavailable | architect_failed | type_drift | invalid_output. RUN-BUILD-FIX-1: get_build_architect(type, fix=True) is the type's proposal-mode Agent (cached as '<type>:fix', FIX_PROMPT appended, output carrying FIX_FIELDS fix/basis_concept_id/basis_pack_id); synthesize_build_content_draft(propose_fix=True) splits those fields off before the draft is validated and returns them as `fix`. Mirrors initiative_architects exactly \u2014 NOT a new agent framework.",
+    "provenance": {
+      "class": "authored",
+      "regenerate": null,
+      "taught_by": "build-authoring-bridge design \u00a75-\u00a76; audit B4 HIGH #2 (import-time slot assertion)"
+    },
+    "oracle": "get_build_architect (None outside targetable set)",
+    "deontics": {
+      "actor": "agent",
+      "route": "invoked only via the SSE route / MCP equivalent; persistence via update_build_content_draft + finalize_architect_turn",
+      "conditions": "BA in_authoring; type targetable",
+      "reserved": false
+    },
+    "consumer": "invoke-architect SSE route",
+    "coverage_hook": "grep -n '_BUILD_ARCHITECT_CACHE' ai-services/transformation/build_architects.py",
+    "edges": [
+      {
+        "rel": "produced-by",
+        "to": "route-invoke-architect-sse"
+      }
+    ],
+    "harvest": "code",
+    "lifecycle": "active",
+    "oracle_ref": "transformation.build_architects:get_build_architect",
+    "oracle_verified": "indexed",
+    "witness_commit": "d2f75c2f62448cc7665add5980162602e9d59fc5"
+  },
+  {
+    "id": "ec-two-level-approval-distinct-humans",
+    "kind": "edge-case",
+    "name": "Two-level approval: no human signs both gates, rejected/expired sibling proofs don't count against overlap, and a terminal outcome is immutable",
+    "subsystem": "edge-cases-tests",
+    "home": "ai-services/tests/test_initiative_pipeline.py :: test_evaluate_signatures_filters_siblings_by_outcome",
+    "what": "Gate 3 refuses overlap between content_approved_by and phase_approved_by (anti-collusion); evaluate_signatures ignores REJECTED/EXPIRED/WITHDRAWN sibling proofs in the overlap check; a closed request returns its terminal outcome verbatim even past expires_at; and signers not declared in required_signers are refused at proof-recording time.",
+    "provenance": {
+      "class": "authored",
+      "regenerate": null,
+      "taught_by": "test_initiative_pipeline.py::test_evaluate_signatures_filters_siblings_by_outcome (G-C1); test_initiative_pipeline.py::test_evaluate_signatures_terminal_outcome_immutable (G-C5); test_initiative_pipeline.py::test_record_approval_proof_rejects_undeclared_signer (G-C3); integration/test_two_level_approval.py::test_l5_two_level_anti_collusion_overlap_detected"
+    },
+    "oracle": "approval_orchestrator.evaluate_signatures",
+    "deontics": {
+      "actor": "committee",
+      "route": "record_approval_proof / finalize_request",
+      "conditions": "content and phase approvers disjoint; signers must be declared; terminal outcomes immutable",
+      "reserved": false
+    },
+    "consumer": "pytest: test_evaluate_signatures_filters_siblings_by_outcome (CI lane)",
+    "coverage_hook": "ast-enumerate `def test_*` names+docstrings over ai-services/tests/**/test_*.py plus grep 'check(' over frontend/src/app/initiative-orchestration/instrument/*.spec.ts",
+    "edges": [],
+    "harvest": "code",
+    "oracle_ref": "transformation.approval_orchestrator:evaluate_signatures",
+    "oracle_verified": "symbol",
+    "lifecycle": "active",
+    "action": "",
+    "witness_commit": "afe8428c691861037ea18c97f29ebc784d02073b"
+  },
+  {
+    "id": "inv-24-type-lock",
+    "kind": "invariant",
+    "name": "the 24-type lock",
+    "subsystem": "flags-variables",
+    "home": "ai-services/canvas/ontology_verbs.py :: TYPE_TO_ZONE",
+    "what": "Concept types are locked to the canonical 26 (the historical 23 + vulnerability, then claim and term, AMENDMENT 4, governing R2137, 2026-10-25), owned CONSTITUTIONALLY by ontology_verbs.py since the founder-legislated 2026-07-30 ruling ('THIS FILE IS THE AUTHORITY'): TYPE_TO_ZONE has exactly 26 keys across 6 zones (MOTIVATION: entity, stakeholder, driver, principle; STRATEGY: goal, initiative, outcome, course_of_action; CAPABILITY: process, role, service, capability; OPERATIONS: system, application, integration, data; GOVERNANCE: regulation, control, obligation, policy, claim, term; RISK: risk, gap, dependency, vulnerability). frontend ontology-schema.ts and every other statement is a CI-checked DERIVATION. Changes only by LEGISLATED PR (founder review, grammar_version bump, estate re-stamp, changelog); agents may PROPOSE amendments, never edit. AMENDMENT 5 (R2785, FR-TYPE-PHYSICAL-1): the lock is now 27 types: physical_item joins OPERATIONS (system, application, integration, data, physical_item), legislated 2026-11-05 in the module header's changelog with its reason; zones stay 6 and AUTHORING_VERBS 32, and grammar_version stays 2 (as with AMENDMENT 4, the amendment did not bump it).",
+    "provenance": {
+      "class": "derived",
+      "regenerate": "python3 -c \"import sys; sys.path.insert(0,'ai-services'); from canvas.ontology_verbs import TYPE_TO_ZONE; print(len(TYPE_TO_ZONE), sorted(TYPE_TO_ZONE))\"",
+      "taught_by": "corrected 2026-08-18 (wiki-drift audit, rank-0 verified)"
+    },
+    "oracle": "GET /metamodel/type-atlas (plane_taxonomy.build_type_atlas, TYPE_ATLAS_ENDPOINT-gated) or import canvas.ontology_verbs.TYPE_TO_ZONE",
+    "deontics": {
+      "actor": "founder-reserved",
+      "route": "legislated PR on ai-services/canvas/ontology_verbs.py",
+      "conditions": "founder review + grammar_version bump + estate re-stamp with per-pack receipts + CHANGELOG entry; agents propose artifacts with the two-domain litmus, never edit",
+      "reserved": true
+    },
+    "consumer": "canvas extraction type constraint, plane_taxonomy, CI derivation checks, FE ontology-schema.ts mirror",
+    "coverage_hook": "CI check that derivations match ontology_verbs.py",
+    "edges": [
+      {
+        "rel": "governs",
+        "to": "inv-32-verb-lock"
+      }
+    ],
+    "harvest": "code",
+    "oracle_ref": "transformation.plane_taxonomy:build_type_atlas",
+    "oracle_verified": "symbol",
+    "lifecycle": "active",
+    "witness_commit": "66a384077b759f3b448eb7b06752556abd3709c1"
+  },
+  {
+    "id": "inv-32-verb-lock",
+    "kind": "invariant",
+    "name": "the 32-verb lock (authoring vocabulary)",
+    "subsystem": "flags-variables",
+    "home": "ai-services/canvas/ontology_verbs.py :: AUTHORING_VERBS",
+    "what": "Relationship AUTHORING verbs are locked at exactly 33 (len(AUTHORING_VERBS)==33, verified by import 2026-11-26; the count moved 31\u219232 when AMENDMENT 2, 2026-08-14, legislated `concerns`, and 32\u219233 when AMENDMENT 7, 2026-11-26, legislated `retires`). ALL_VERBS totals 64 (measured 2026-11-26; 63 on 2026-10-02) because ADDITIVE families sit beside the authoring table without changing the lock: FLOW_VERBS {precedes}, CORRESPONDENCE_VERBS {maps_to, replaced_by, decomposes_into}, FIELD_CORRESPONDENCE, INFRASTRUCTURE, ABSORPTION, ORGANIZATIONAL. grammar_version 2 (LEGISLATED 2026-07-30) completed the zone table to 36 cells using the SAME 32 verbs (flagged 34.2% \u2192 11.0%); v2 AMENDMENT 1 (2026-07-31) re-placed accountable_for without vocabulary change; v2 AMENDMENT 3 (founder 2026-10-02) added four zone lines with existing verbs (accountable_for capability->capability and ->governance; owns capability->operations; constrains motivation->operations, ->capability, ->motivation; concerns motivation->operations), so the lock stayed 32 then. Domain verbs live as PROPERTIES on edges (verb = coalesce(r.type, r.verb_raw)); rehearsal binds lane\u2192case via a property marker precisely to leave this lock untouched. v2 AMENDMENT 7 (governing's ruling of 2026-11-26, REPLACEMENT-TIE-FROM-ITS-OWN-WORDS-1, on the founder's standing word of 2026-11-11) added ONE verb, `retires` (a programme retires a thing the estate runs), into strategy->operations and strategy->capability, last in both cells: the vocabulary is 33, the populated cells stay 33, grammar_version stays 2. `retires` is in PROPOSAL_ONLY_VERBS: it is in the table, no prompt offers it (format_verb_guide_for_prompt, format_zone_verb_cells, source_inventory.verb_readings and the link-fit menus, the simulation's verb list, type_sheet.link_words), and its one writer is curation/link_decision.py; every other registered variable-typed RELATES_TO writer refuses it by name (is_proposal_only_verb), held by scripts/check_sole_writers.py (_PROPOSAL_ONLY_SITES).",
+    "provenance": {
+      "class": "derived",
+      "regenerate": "python3 -c \"import sys; sys.path.insert(0,'ai-services'); from canvas.ontology_verbs import AUTHORING_VERBS, ALL_VERBS; print(len(AUTHORING_VERBS), len(ALL_VERBS))\"",
+      "taught_by": "corrected 2026-08-18 (wiki-drift audit, rank-0 verified)"
+    },
+    "oracle": "import canvas.ontology_verbs (AUTHORING_VERBS / ALL_VERBS / is_flow_verb / conformance verdict)",
+    "deontics": {
+      "actor": "founder-reserved",
+      "route": "legislated PR on ai-services/canvas/ontology_verbs.py",
+      "conditions": "same legislation protocol as the type lock; AGENTS NEVER EDIT THIS FILE",
+      "reserved": true
+    },
+    "consumer": "all edge writers, verb conformance checks, projection verb coercion, FE VERB_RULES mirror",
+    "coverage_hook": "CI derivation check against ontology_verbs.py",
+    "edges": [
+      {
+        "rel": "governs",
+        "to": "var-grammar-version"
+      }
+    ],
+    "harvest": "code",
+    "oracle_ref": "canvas.ontology_verbs",
+    "oracle_verified": "module",
+    "lifecycle": "active",
+    "witness_commit": "391aff45f66789520dc28dff37bdcf17f9c53064"
+  }
+]

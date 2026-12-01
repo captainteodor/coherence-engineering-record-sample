@@ -1,0 +1,30 @@
+diff --git a/ontology-platform/ai-services/canvas/law_reading.py b/ontology-platform/ai-services/canvas/law_reading.py
+index 475e3c79b9..78bbbb795a 100644
+--- a/ontology-platform/ai-services/canvas/law_reading.py
++++ b/ontology-platform/ai-services/canvas/law_reading.py
+@@ -823,7 +823,10 @@ _NOT_A_BAN = re.compile(r"\bnu (?:mai\b|se aplică|se aplica|(?:are|au) obligaț
+ _BANS = (re.compile(r"\b(?P<frame>" + _marks("must not") + r")\b", re.IGNORECASE),
+          re.compile(r"\b(?P<frame>se asigur[ăa] c[ăa]|impun ca)\b[^.]*?\b(?P<neg>nu)\b(?!\s+mai\b)", re.IGNORECASE),
+          re.compile(r"\b(?P<frame>ensure that|require that)\b[^.]*?\b(?P<neg>not|cannot)\b", re.IGNORECASE),
+-         re.compile(r"\b(?P<frame>darf|dürfen|sicherstellen|stellen sicher)\b[^.]*?\b(?P<neg>nicht|kein\w*)\b",
++         # KIND-BY-RULE-READS-NO-MORE-THAN-1 (its review F5): «sicherstellen … nicht später als» is a limit, never the
++         # ban's «nicht»; «darf nicht mehr als» keeps it (the word is darf's own)
++         re.compile(r"\b(?P<frame>darf|dürfen)\b[^.]*?\b(?P<neg>nicht|kein\w*)\b|"
++                    r"\b(?P<frame4>sicherstellen|stellen sicher)\b[^.]*?\b(?P<neg4>nicht(?!\s+(?:mehr|weniger|später|früher)\s+als\b)|kein\w*)\b",
+                     re.IGNORECASE),
+          re.compile(r"\b(?P<neg>nu) (?P<frame>depășește|depaseste|depășesc|poate depăși|pot depăși)\b|"
+                     r"\b(?:shall|does) (?P<neg2>not) (?P<frame2>exceed)\b|"
+@@ -862,6 +865,13 @@ _NOT_A_DUTY = re.compile(r"[’'\"”]\s*(?:means|înseamnă|inseamna|bezeichnet
+ _POINT = re.compile(r"^\([a-z]{1,2}\)\s")
+ _NEGATION = re.compile(r"\b(?:nu|not|no|nor|never|cannot|nici\w*|prohibit\w*|interzi\w*|nicht|kein\w*|verbot\w*|"
+                        r"untersagt|unzulässig)\b", re.IGNORECASE)
++#: KIND-BY-RULE-READS-NO-MORE-THAN-1 (governing 1 Dec): a limit's words are a bound's, never a ban's negation: «no|not» with
++#: a comparative and «than» (_LIMIT), taken out before the bans and the negation are looked for, so «shall … no later
++#: than 8 November 2027» is a must, «shall ensure that … not later than» no ban, and «No party shall» still a ban; German
++#: «nicht» with a comparative and «als» (_LIMIT_DE) only before the negation, since «darf nicht mehr als» is «darf … nicht»,
++#: a ban's own word («nu mai» is already _NOT_A_BAN's)
++_LIMIT = re.compile(r"\b(?:no|not)\s+(?:more|less|fewer|later|earlier|sooner|greater|higher|lower)\s+than\b", re.IGNORECASE)
++_LIMIT_DE = re.compile(r"\bnicht\s+(?:mehr|weniger|später|früher)\s+als\b", re.IGNORECASE)
+ _PERMITS = re.compile(r"\b(?:permit|may allow|allow)\s+([^,.;]*?)(?=,|\s+dar\b|\s+but\b|[.;]|$)", re.IGNORECASE)
+ #: The rule's verdicts on a duty's kind; "can't tell" leaves the kind to a person.
+ CANT_TELL = "can't tell"

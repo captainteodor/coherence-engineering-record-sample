@@ -1,0 +1,30 @@
+diff --git a/ontology-platform/ai-services/api_routes/map_checks.py b/ontology-platform/ai-services/api_routes/map_checks.py
+index ba1d7c9b42..930c382ee9 100644
+--- a/ontology-platform/ai-services/api_routes/map_checks.py
++++ b/ontology-platform/ai-services/api_routes/map_checks.py
+@@ -1678,8 +1678,18 @@ _NOT_TCHAR = re.compile(r"[^!#$%&'*+\-.^_`|~0-9A-Za-z]")
+ 
+ def server_timing(steps: list[tuple[str, float]]) -> str:
+     """PURE. MAP-CHECKS-READ-IN-TIME-FOR-THE-LEAD-1: the request's steps (request_steps.taken(): laps and timed parts, in the
+-    order marked, a name marked twice said twice) as one Server-Timing value, `name;dur=<ms>` joined by ', '; '' for none."""
+-    return ', '.join(f'{_NOT_TCHAR.sub("_", str(name)) or "_"};dur={seconds * 1000:.1f}' for name, seconds in steps)
++    order marked) as one Server-Timing value, `name;dur=<ms>` joined by ', '; '' for none. MET-BY-LAPS-2 (governing
++    1 Dec, REVIEW F1 (a): «One rule, the log's own: sum a repeated name with its count. A timing header must never be able
++    to fail a window at the gateway»): a name marked more than once is said once, at its first place, its durations
++    summed and its count as `desc="x<n>"`, as request_steps.words() says it on the slow line; a name marked once as
++    before."""
++    total: dict[str, list] = {}
++    for name, seconds in steps:
++        held = total.setdefault(name, [0.0, 0])
++        held[0] += seconds
++        held[1] += 1
++    return ', '.join(f'{_NOT_TCHAR.sub("_", str(name)) or "_"};dur={seconds * 1000:.1f}'
++                     + (f';desc="x{n}"' if n > 1 else '') for name, (seconds, n) in total.items())
+ 
+ 
+ def _timed(answer: dict):
+diff --git a/ontology-platform/ai-services/curation/enforcement_standing.py b/ontology-platform/ai-services/curation/enforcement_standing.py
+index 0849d24243..8a63540529 100644
+--- a/ontology-platform/ai-services/curation/enforcement_standing.py
++++ b/ontology-platform/ai-services/curation/enforcement_standing.py
+@@ -1522,19 +1522,37 @@ def records(driver: Any, *, entity_id: str, subjects: list[dict], scope: tuple,
