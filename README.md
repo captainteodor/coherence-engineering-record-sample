@@ -27,9 +27,9 @@ Measured with [scc](https://github.com/boyter/scc) 4.1.0 and [jscpd](https://git
 - **History:** 10,932 non-merge commits since March 2026, on one branch.
 - **Stack:** Python services; an Angular front end; a NestJS gateway; Neo4j and Postgres; Docker.
 
-## What is rare: every change is a complete worked example
+## What is rare: recent changes are complete worked examples
 
-Recent commit messages run to about 9,000-13,000 characters. Each states:
+The last 200 commit messages have a median of about 12,000 characters (half fall between about 9,000 and 17,000). Across the full history of about 11,000 commits the median is about 2,800, as the method matured. Each recent message states:
 
 1. **The defect or requirement:** what was observed, where, and on which commit.
 2. **The ruling:** the decision taken and who took it, with the options weighed where there were options.
